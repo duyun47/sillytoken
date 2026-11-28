@@ -1,0 +1,20 @@
+{
+  "name": "sillytoken",
+  "version": "2.11.2",
+  "description": "SillyTavern 用量统计扩展（Token 用量 / 费用 / 渠道 / 调用日志）",
+  "private": true,
+  "type": "module",
+  "license": "AGPL-3.0",
+  "homepage": "https://github.com/duyun47/sillytoken",
+  "scripts": {
+    "test": "node tests/run.mjs",
+    "check": "node --check index.js && node --check calllog.js && node --check catalog.js && node --check bootstrap.js"
+  },
+  "devDependencies": {
+    "css-tree": "^3.2.1",
+    "jsdom": "^26.1.0"
+  },
+  "engines": {
+    "node": ">=20"
+  }
+}

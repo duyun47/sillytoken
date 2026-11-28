@@ -3077,7 +3077,8 @@ function ensureFloatingUI() {
     const fragment = document.createElement('div');
     fragment.innerHTML = `
         <button class="tf-orb" id="token_flow_orb" type="button" aria-label="${safeT('打开用量统计')}" title="SillyToken · ${safeT('用量统计')}">
-            <span class="tf-orb-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M3.5 16.8 8.8 11l3.7 3.7L20.5 6.9"/><path d="M15.2 6.9h5.3v5.3"/></svg></span>
+            <span class="tf-orb-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M3.5 16.8 8.8 11l3.7 3.7L20.5 6.9"/><path d="M15.2 6.9h5.3v5.3"/></svg></span>
             <span class="tf-orb-badge" id="token_flow_orb_badge" style="display:none"></span>
         </button>
         <div id="token_flow_live" class="tf-sr-only" role="status" aria-live="polite"></div>
@@ -3098,7 +3099,9 @@ function ensureFloatingUI() {
                                 title="${safeT('放大面板')}（Alt++）" aria-label="${safeT('放大面板')}">+</button>
                     </div>
                     <div class="tf-theme-switcher" id="token_flow_theme_switcher" title="${safeT('主题')}">
-                        <button class="tf-theme-switch-btn menu_button" type="button" title="${safeT('切换主题')}" aria-label="${safeT('切换主题')}"><i class="fa-solid fa-palette" aria-hidden="true"></i></button>
+                        <button class="tf-theme-switch-btn menu_button" type="button"
+                                title="${safeT('切换主题')}" aria-label="${safeT('切换主题')}"><i
+                                class="fa-solid fa-palette" aria-hidden="true"></i></button>
                         <div class="tf-theme-menu" id="token_flow_theme_menu">
                             ${TF_THEMES.map(id =>
                                 `<button type="button" class="tf-theme-menu-item" data-theme-id="${id}" data-theme-name="${safeT(themeNameOf(id))}">${safeT(themeNameOf(id))}</button>`
@@ -3106,13 +3109,27 @@ function ensureFloatingUI() {
                         </div>
                     </div>
                     <div class="tf-panel-actions">
-                        <button class="tf-panel-more menu_button tf-more-btn" id="token_flow_more_btn" type="button" title="${safeT('更多操作')}" aria-label="${safeT('更多操作')}" aria-expanded="false"><i class="fa-solid fa-ellipsis"></i></button>
-                        <button class="tf-panel-copy menu_button" id="token_flow_copy_summary" type="button" title="${safeT('复制用量摘要')}" aria-label="${safeT('复制用量摘要')}"><i class="fa-solid fa-copy" aria-hidden="true"></i></button>
-                        <button class="tf-panel-auto menu_button" id="token_flow_auto_refresh" type="button" title="${safeT('自动刷新')}" aria-label="${safeT('自动刷新')}" aria-pressed="false"><i class="fa-solid fa-rotate" aria-hidden="true"></i></button>
-                        <button class="tf-panel-dl menu_button" id="token_flow_dl_backup" type="button" title="${safeT('导出备份')}" aria-label="${safeT('导出备份')}"><i class="fa-solid fa-download" aria-hidden="true"></i></button>
-                        <button class="tf-panel-refresh-tick menu_button" id="token_flow_manual_refresh" type="button" title="${safeT('刷新')}" aria-label="${safeT('刷新')}"><i class="fa-solid fa-arrows-rotate" aria-hidden="true"></i></button>
-                        <button class="tf-panel-reset menu_button" id="token_flow_reset_session" type="button" title="${safeT('重置会话')}" aria-label="${safeT('重置会话')}"><i class="fa-solid fa-clock-rotate-left" aria-hidden="true"></i></button>
-                        <button class="tf-panel-close menu_button" id="token_flow_panel_close" type="button" title="${safeT('关闭')}" aria-label="${safeT('关闭')}"><i class="fa-solid fa-xmark" aria-hidden="true"></i></button>
+                        <button class="tf-panel-more menu_button tf-more-btn" id="token_flow_more_btn" type="button"
+                                title="${safeT('更多操作')}" aria-label="${safeT('更多操作')}" aria-expanded="false"><i
+                                class="fa-solid fa-ellipsis" aria-hidden="true"></i></button>
+                        <button class="tf-panel-copy menu_button" id="token_flow_copy_summary" type="button"
+                                title="${safeT('复制用量摘要')}" aria-label="${safeT('复制用量摘要')}"><i
+                                class="fa-solid fa-copy" aria-hidden="true"></i></button>
+                        <button class="tf-panel-auto menu_button" id="token_flow_auto_refresh" type="button"
+                                title="${safeT('自动刷新')}" aria-label="${safeT('自动刷新')}" aria-pressed="false"><i
+                                class="fa-solid fa-rotate" aria-hidden="true"></i></button>
+                        <button class="tf-panel-dl menu_button" id="token_flow_dl_backup" type="button"
+                                title="${safeT('导出备份')}" aria-label="${safeT('导出备份')}"><i
+                                class="fa-solid fa-download" aria-hidden="true"></i></button>
+                        <button class="tf-panel-refresh-tick menu_button" id="token_flow_manual_refresh" type="button"
+                                title="${safeT('刷新')}" aria-label="${safeT('刷新')}"><i
+                                class="fa-solid fa-arrows-rotate" aria-hidden="true"></i></button>
+                        <button class="tf-panel-reset menu_button" id="token_flow_reset_session" type="button"
+                                title="${safeT('重置会话')}" aria-label="${safeT('重置会话')}"><i
+                                class="fa-solid fa-clock-rotate-left" aria-hidden="true"></i></button>
+                        <button class="tf-panel-close menu_button" id="token_flow_panel_close" type="button"
+                                title="${safeT('关闭')}" aria-label="${safeT('关闭')}"><i
+                                class="fa-solid fa-xmark" aria-hidden="true"></i></button>
                     </div>
                 </div>
             </header>
@@ -3660,7 +3677,14 @@ function addExtensionSettingsInto(content) {
     const table = document.createElement('table');
     table.className = 'tf-price-table';
     const thead = document.createElement('thead');
-    thead.innerHTML = '<tr><th>' + safeT('模型') + '</th><th>' + safeT('输入 $/1M') + '</th><th>' + safeT('输出 $/1M') + '</th><th>' + safeT('缓存 $/1M') + '</th><th>' + safeT('按次 $') + '</th><th>' + safeT('倍率 (x)') + '</th><th>' + safeT('别名') + '</th><th></th></tr>';
+    thead.innerHTML = '<tr>'
+        + '<th>' + safeT('模型') + '</th>'
+        + '<th>' + safeT('输入 $/1M') + '</th>'
+        + '<th>' + safeT('输出 $/1M') + '</th>'
+        + '<th>' + safeT('缓存 $/1M') + '</th>'
+        + '<th>' + safeT('按次 $') + '</th>'
+        + '<th>' + safeT('倍率 (x)') + '</th>'
+        + '<th>' + safeT('别名') + '</th><th></th></tr>';
     table.appendChild(thead);
     const tbody = document.createElement('tbody');
 
@@ -4062,7 +4086,7 @@ function initialize() {
  *  所以日志直接渲染进统计面板，并提供「复制 / 复制诊断 / 清空」。
  * ============================================================ */
 
-const TF_VERSION = '2.11.1';
+const TF_VERSION = '2.11.2';
 const TF_LOG_LIMIT = 400;
 const TF_LOG_VIEW = 60;
 const TF_LOG_STRING_LIMIT = 200;
@@ -4935,7 +4959,9 @@ function renderChannelsSub(container, s) {
     }
     const intro = document.createElement('div');
     intro.className = 'tf-writing-hint';
-    intro.textContent = safeT('渠道 = 这笔消费从哪个口子走。官方渠道按酒馆选的 API 类型自动归；转口选「自定义」填地址。改完立即影响分组（含历史）');
+    intro.textContent = safeT(
+        '渠道 = 这笔消费从哪个口子走。官方渠道按酒馆选的 API 类型自动归；'
+        + '转口选「自定义」填地址。改完立即影响分组（含历史）');
     container.appendChild(intro);
 
     // ---- v2.9.2 口径速配：把记账时见过的网站/口径列出来，没归组的置顶 ----

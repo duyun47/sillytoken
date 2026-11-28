@@ -1,0 +1,9 @@
+# 依赖
+node_modules/
+
+# 仿真台里由 tests/sync.mjs 生成的插件副本（不是源码，每次跑测试都会重建）
+tests/mock/public/scripts/extensions/third-party/sillytoken/
+
+# 编辑器 / 系统
+.DS_Store
+*.log
