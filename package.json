@@ -1,6 +1,6 @@
 {
   "name": "sillytoken",
-  "version": "2.11.2",
+  "version": "2.11.3",
   "description": "SillyTavern 用量统计扩展（Token 用量 / 费用 / 渠道 / 调用日志）",
   "private": true,
   "type": "module",
