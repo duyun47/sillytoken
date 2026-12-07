@@ -55,6 +55,8 @@ export function makeDom({ width = 1280, height = 800, settingsSeed = null } = {}
     globalThis.__tfToasts = [];
     window.Toast = {
         system: (m) => globalThis.__tfToasts.push(['system', m]),
+        // info 是 tfNotify 用的通道（v2.11.1 起）；少这个，播报区以外的通知在仿真台里全是静默
+        info: (m) => globalThis.__tfToasts.push(['info', m]),
         warning: (m) => globalThis.__tfToasts.push(['warning', m]),
         error: (m) => globalThis.__tfToasts.push(['error', m]),
         success: (m) => globalThis.__tfToasts.push(['success', m]),

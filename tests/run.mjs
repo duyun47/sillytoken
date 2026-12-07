@@ -15,6 +15,7 @@ const SUITES = [
     ['tests4-calllog-unit.mjs', '调用日志数据层（纯函数）'],
     ['tests5-calllog-ui.mjs', '调用日志界面'],
     ['tests6-a11y.mjs', '无障碍 / 交互修复'],
+    ['tests7-fixes.mjs', '审查修复回归（价表 / 全部视图 / 渠道 / IDB）'],
     ['checks.mjs', '静态检查（CSS / 目录 / i18n / 价表）'],
     ['csscheck.mjs', 'CSS 解析'],
 ];

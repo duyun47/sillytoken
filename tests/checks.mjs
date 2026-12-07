@@ -31,7 +31,7 @@ check('收起时仍保留关闭按钮', /\.tf-panel-actions:not\(\.is-open\)/.te
 
 console.log('\n== manifest.json ==');
 const manifest = JSON.parse(fs.readFileSync(path.join(EXT, 'manifest.json'), 'utf8'));
-check('版本为 2.11.2', manifest.version === '2.11.2', manifest.version);
+check('版本为 2.11.3', manifest.version === '2.11.3', manifest.version);
 check('入口仍是 bootstrap.js', manifest.js === 'bootstrap.js');
 check('三种语言都登记', ['zh-cn', 'zh-tw', 'en'].every((k) => manifest.i18n && manifest.i18n[k]));
 
@@ -99,18 +99,80 @@ for (const m of src.matchAll(/classList\.(?:add|toggle)\('([^']+)'/g)) {
 const missingCss = [...usedClasses].filter((c) => !c.endsWith('-')).filter((c) => !new RegExp('\\.' + c.replace(/[-]/g, '\\-') + '(?![\\w-])').test(css));
 check('JS 用到的 tf-* 类都有 CSS 规则', missingCss.length === 0, missingCss.join(','));
 
-console.log('\n== 价表 ↔ 目录覆盖 ==');
-const presetBlock = src.slice(src.indexOf('const PRESET_MODELS'), src.indexOf('];', src.indexOf('const PRESET_MODELS')));
-const presets = [...presetBlock.matchAll(/name:\s*'([^']+)'/g)].map((m) => m[1]);
-const norm = (x) => x.toLowerCase().replace(/\./g, '-');
-const catIds = new Set();
-for (const v of cat.vendors) for (const m of v.models) {
-    catIds.add(norm(m.id));
-    for (const a of (m.aliases || [])) catIds.add(norm(a));
+console.log('\n== 价表 ↔ 目录一致性 ==');
+// v2.11.3：价表不再是手工维护的第二份数据，而是「型号名 + 目录价」现算出来的。
+// 所以这里要守的不是「两边一样」（那是构造保证），而是三条能真正坏掉的不变量。
+const seedsBlock = src.slice(src.indexOf('const TF_PRESET_SEEDS'), src.indexOf('];', src.indexOf('const TF_PRESET_SEEDS')));
+const seeds = [...seedsBlock.matchAll(/'([^']+)'/g)].map((m) => m[1]);
+
+const fbBlock = src.slice(src.indexOf('const TF_PRESET_PRICE_FALLBACK'), src.indexOf('};', src.indexOf('const TF_PRESET_PRICE_FALLBACK')));
+const fallbacks = {};
+for (const m of fbBlock.matchAll(/'([^']+)':\s*\{([^}]*)\}/g)) {
+    const fields = {};
+    for (const f of m[2].matchAll(/([a-zA-Z]+):\s*([0-9.]+)/g)) fields[f[1]] = Number(f[2]);
+    fallbacks[m[1]] = fields;
 }
-const uncovered = presets.filter((p) => !catIds.has(norm(p)));
-check('内置价表 17 个型号都在目录里', presets.length === 17 && uncovered.length === 0,
-    presets.length + ' presets, 缺: ' + uncovered.join(','));
+
+const norm = (x) => String(x || '').toLowerCase().replace(/\./g, '-');
+const entryOf = (name) => {
+    const key = norm(name);
+    for (const v of cat.vendors) {
+        for (const m of (v.models || [])) {
+            if ([m.id, ...(m.aliases || [])].map(norm).includes(key)) return m;
+        }
+    }
+    return null;
+};
+
+check('默认预设是 17 个', seeds.length === 17, String(seeds.length));
+
+const missing = seeds.filter((s) => !entryOf(s));
+check('每个默认预设都能在目录里找到', missing.length === 0, missing.join(','));
+
+// 兜底价只允许填目录的空缺。一旦目录补上了价、兜底还在，就等于又变回两份价表
+const shadowed = [];
+for (const [name, fields] of Object.entries(fallbacks)) {
+    const e = entryOf(name);
+    if (!e) continue;
+    for (const [f, v] of Object.entries(fields)) {
+        if (Number.isFinite(e.prices && e.prices[f])) shadowed.push(name + '.' + f + '(目录 ' + e.prices[f] + ' vs 兜底 ' + v + ')');
+    }
+}
+check('兜底价没有覆盖目录已有的价', shadowed.length === 0, shadowed.join(','));
+
+// 没有任何价格来源的预设会让这个模型永远记 0 元 —— 静默算错钱，比报错更糟
+const zero = [];
+for (const name of seeds) {
+    const e = entryOf(name);
+    const pick = (f) => {
+        if (e && e.prices && Number.isFinite(e.prices[f])) return e.prices[f];
+        if (fallbacks[name] && Number.isFinite(fallbacks[name][f])) return fallbacks[name][f];
+        return null;
+    };
+    const input = pick('input');
+    const output = pick('output');
+    if (!(input > 0) || !(output > 0)) zero.push(name + ' (in=' + input + ', out=' + output + ')');
+}
+check('每个默认预设都有非零输入/输出价', zero.length === 0, zero.join(','));
+
+
+console.log('\n== 修复点静态守卫 ==');
+// 有些修复没有便宜的动态断言（要模拟真实请求 / 假 IndexedDB 游标），
+// 但「退回旧写法」是能一眼看出来的，所以这里钉住关键那一句。
+const dailyFn = src.slice(src.indexOf('function maybeDailyReport'), src.indexOf('function maybeDailyReport') + 1200);
+check('每日简报除了 console.log 还会提示用户', /console\.log/.test(dailyFn) && /tfNotify\(/.test(dailyFn));
+
+const flushFn = src.slice(src.indexOf('function tfFlushCallLog'), src.indexOf('function tfFlushCallLog') + 2000);
+check('日志落盘失败把批次放回队首重试', /tfCallLogDirty\.unshift\(/.test(flushFn) && /tfCallLogFlushFails/.test(flushFn));
+
+const clog = fs.readFileSync(path.join(EXT, 'calllog.js'), 'utf8');
+const pruneFn = clog.slice(clog.indexOf('export function tfCallLogPrune'));
+check('prune 先删保留期、再按上限裁剪',
+    pruneFn.indexOf('waitingRetention') >= 0
+    && pruneFn.indexOf('trimToCap()') > pruneFn.indexOf('waitingRetention'));
+
+check('快捷键关面板走 tfPanelClose 而不是自己改 style.display',
+    /if \(open\) tfPanelClose\(\);\s*else tfPanelOpen\(\);/.test(src));
 
 console.log('\n================ 结果 ================');
 console.log('通过 ' + (fail ? '有失败' : '全部') + ' · 失败 ' + fail);

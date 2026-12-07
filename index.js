@@ -64,38 +64,63 @@ const TF_ZOOM_NARROW_MAX = 120;   // 窄屏上的放大上限（再大面板就�
 let tfZoomMode = 'pending';       // 'ok' | 'window-only' | 'off'
 let tfZoomHintShown = false;
 
-// 2026 最新旗舰定价（$/1M token，cached 为缓存输入价）
-// Kimi 官方为 CNY，已按 ~7.1 汇率折算为 USD 基准
-const PRESET_MODELS = [
-    // OpenAI · ChatGPT 5.6 系列（3 档）
-    { name: 'gpt-5.6-sol',        input: 5.00, output: 30.00, cached: 0.50,   perRequest: 0, multiplier: 1 },
-    { name: 'gpt-5.6-terra',      input: 2.50, output: 15.00, cached: 0.25,   perRequest: 0, multiplier: 1 },
-    { name: 'gpt-5.6-luna',       input: 1.00, output: 6.00,  cached: 0.10,   perRequest: 0, multiplier: 1 },
-    // Google · Gemini
-    { name: 'gemini-3.1-pro',     input: 2.00, output: 12.00, cached: 0.40,   perRequest: 0, multiplier: 1 },
-    { name: 'gemini-3.5-flash',   input: 1.50, output: 7.50,  cached: 0.30,   perRequest: 0, multiplier: 1 },
-    { name: 'gemini-3.6-flash',   input: 1.50, output: 7.50,  cached: 0.30,   perRequest: 0, multiplier: 1 },
-    { name: 'gemini-3.7-flash',   input: 0.75, output: 3.75,  cached: 0.15,   perRequest: 0, multiplier: 1 },
-    // ---- v2.7.2 补齐 ----
-    // Google 官方：Gemini 3 Flash $0.50 / $3.00，缓存输入 $0.05
-    { name: 'gemini-3-flash',     input: 0.50, output: 3.00,  cached: 0.05,   perRequest: 0, multiplier: 1 },
-    // Google 官方：Gemini 2.5 Pro $1.25 / $10.00（≤200K 上下文；>200K 为 $2.50 / $15）
-    { name: 'gemini-2.5-pro',     input: 1.25, output: 10.00, cached: 0.125,  perRequest: 0, multiplier: 1 },
-    // Gemma 4 是开源权重，没有唯一的"官方价"：这里取 Google 自家 Vertex AI 的报价
-    // （第三方更便宜：DeepInfra $0.09、OpenRouter $0.13 —— 以你的中转实际标价为准就改这两行）
-    { name: 'gemma-4-31b-it',     input: 0.15, output: 0.60,  cached: 0,      perRequest: 0, multiplier: 1 },
-    { name: 'gemma-4-26b-a4b-it', input: 0.15, output: 0.60,  cached: 0,      perRequest: 0, multiplier: 1 },
-    // Anthropic
-    { name: 'claude-opus-4.6',    input: 15.00, output: 75.00, cached: 1.50,  perRequest: 0, multiplier: 1 },
-    { name: 'claude-sonnet-4.6',  input: 3.00, output: 15.00, cached: 0.30,   perRequest: 0, multiplier: 1 },
-    // DeepSeek · V4 全系列（快Flash/Pro，均含正式版与预览版；高峰价基准，CNY→USD@7.1）
-    // 官方：自2026-08-17起峰谷定价，高峰(9-12,14-18时)为淡季2倍。此处取高峰"缓存未命中输入+输出"为基准
-    { name: 'deepseek-v4-flash',  input: 0.42, output: 1.27,  cached: 0.014, perRequest: 0, multiplier: 1 },
-    { name: 'deepseek-v4-pro',    input: 1.27, output: 3.80,  cached: 0.042, perRequest: 0, multiplier: 1 },
-    // Kimi (月之暗面，CNY→USD @7.1)
-    { name: 'kimi-k3',            input: 3.00, output: 15.00, cached: 0.30,   perRequest: 0, multiplier: 1 },
-    { name: 'kimi-k2.6',          input: 0.95, output: 4.00,  cached: 0.10,   perRequest: 0, multiplier: 1 },
+// ===== 默认收录的旗舰型号 =====
+// v2.11.3：价格不再在本文件维护 —— 唯一来源是 catalog.js 的 TF_BUILTIN_CATALOG
+// （每个型号带 source 链接与 checkedAt，能追到出处）。
+// 旧版这里和目录各存一份，17 个同名型号里 9 个价格不一致，差价最高 5 倍
+// （gpt-5.6-luna $1.00 vs $0.20、claude-opus-4.6 $15 vs $5），
+// 结果是「目录页显示的价」和「实际算钱用的价」不是一回事。
+// 这里只决定「默认装哪几个型号」，单价一律现算。
+const TF_PRESET_SEEDS = [
+    'gpt-5.6-sol', 'gpt-5.6-terra', 'gpt-5.6-luna',
+    'gemini-3.1-pro', 'gemini-3.5-flash', 'gemini-3.6-flash', 'gemini-3.7-flash',
+    'gemini-3-flash', 'gemini-2.5-pro', 'gemma-4-31b-it', 'gemma-4-26b-a4b-it',
+    'claude-opus-4.6', 'claude-sonnet-4.6',
+    'deepseek-v4-flash', 'deepseek-v4-pro',
+    'kimi-k3', 'kimi-k2.6',
 ];
+
+// 目录快照里「没标价」的字段才用这里的兜底 —— 2026-10-30 快照的实际缺口只有两处：
+// kimi-k3 整条无价、gpt-5.6-terra 没有缓存价。缺省不是「免费」，保持 0 会让费用少算，
+// 所以沿用上一版人工核过的值；目录哪天补上价，下面的合并逻辑会自动以目录为准。
+const TF_PRESET_PRICE_FALLBACK = {
+    'kimi-k3': { input: 3.00, output: 15.00, cached: 0.30 },
+    'gpt-5.6-terra': { cached: 0.25 },
+};
+
+// 目录索引：id 与 aliases 都能查到（claude-opus-4.6 / claude-opus-4-6 这类写法差异靠它兜）
+const TF_PRESET_MODEL_INDEX = (() => {
+    const map = new Map();
+    for (const v of (TF_BUILTIN_CATALOG.vendors || [])) {
+        for (const m of (Array.isArray(v.models) ? v.models : [])) {
+            map.set(tfNormModelId(m.id), m);
+            for (const a of (Array.isArray(m.aliases) ? m.aliases : [])) {
+                const key = tfNormModelId(a);
+                if (key && !map.has(key)) map.set(key, m);
+            }
+        }
+    }
+    return map;
+})();
+
+const PRESET_MODELS = TF_PRESET_SEEDS.map((name) => {
+    const hit = TF_PRESET_MODEL_INDEX.get(tfNormModelId(name));
+    const prices = (hit && hit.prices && typeof hit.prices === 'object') ? hit.prices : {};
+    const fallback = TF_PRESET_PRICE_FALLBACK[name] || {};
+    const pick = (field) => {
+        if (Number.isFinite(prices[field])) return prices[field];
+        if (Number.isFinite(fallback[field])) return fallback[field];
+        return 0;
+    };
+    return {
+        name,
+        input: pick('input'),
+        output: pick('output'),
+        cached: pick('cached'),
+        perRequest: pick('perRequest'),
+        multiplier: 1,
+    };
+});
 
 const defaultSettings = {
     enabled: true,
@@ -106,7 +131,9 @@ const defaultSettings = {
     showOrb: true,
     orbPosition: null,
     models: structuredClone(PRESET_MODELS),
-    modelVersion: 20260916,
+    // v2.11.3：改成从厂商目录取价后，这个数必须往前走一格，
+    // 否则老用户的价格表还是旧的那份（getSettings 只在版本落后时才重建）。
+    modelVersion: 20261207,
     stats: { models: {}, totalCost: 0, totalTokens: 0, totalRequests: 0 },
     session: { models: {}, totalCost: 0, totalTokens: 0, totalRequests: 0 },
     sessionStartedAt: Date.now(),
@@ -867,7 +894,11 @@ function maybeDailyReport() {
     // 旧版先把日期标记写上，于是当天永远等不到「有数据」的那一刻。
     if (!s.dailyStats || (s.dailyStats.cost || 0) <= 0) return;
     s.lastDailyReport = today;
-    console.log(`[SillyToken] 今日用量简报: ${fmtMoney(s, s.dailyStats.cost)} · ${fmtTokens(s.dailyStats.tokens)} tokens · ${s.dailyStats.req} 请求`);
+    const line = `${fmtMoney(s, s.dailyStats.cost)} · ${fmtTokens(s.dailyStats.tokens)} tokens · ${s.dailyStats.req}`;
+    console.log('[SillyToken] 今日用量简报: ' + line);
+    // v2.11.3：旧版只有 console.log —— 普通用户永远看不到这条简报，
+    // 控制台是给开发者看的。同样内容也提示一次，保持「一天一次、只在有数据时」。
+    tfNotify(safeT('今日用量简报：{line}').replace('{line}', line));
 }
 
 /* ============================================================
@@ -2503,8 +2534,9 @@ function buildUsageSummary(s) {
 
 // 剪贴板兜底（textarea 全选 execCommand）
 function fallbackCopy(text) {
+    let ta = null;
     try {
-        const ta = document.createElement('textarea');
+        ta = document.createElement('textarea');
         ta.value = text;
         ta.style.position = 'fixed';
         ta.style.opacity = '0';
@@ -2512,10 +2544,19 @@ function fallbackCopy(text) {
         ta.select();
         // v2.9.7（审查 P3）：execCommand 返回值旧版没判 —— 非安全上下文下
         // 说法是「已复制」、粘贴出来是空。失败就明说，别假报成功。
-        const copied = document.execCommand('copy');
-        ta.remove();
+        let copied = false;
+        try {
+            copied = document.execCommand('copy');
+        } finally {
+            // v2.11.3：execCommand 抛错时那个 textarea 会留在页面上（旧版只写了 ta.remove()，
+            // 抛错就跳过），而且选区还压在它身上。收尾一律走 finally。
+            try { globalThis.getSelection?.()?.removeAllRanges?.(); } catch { /* ignore */ }
+            if (ta && ta.parentNode) ta.parentNode.removeChild(ta);
+            ta = null;
+        }
         globalThis.Toast?.system?.(safeT(copied ? '已复制' : '复制失败 —— 请手动选中复制'));
     } catch (err) {
+        if (ta && ta.parentNode) { try { ta.parentNode.removeChild(ta); } catch { /* ignore */ } }
         console.warn('[SillyToken] fallbackCopy:', err);
     }
 }
@@ -3363,7 +3404,9 @@ function ensureFloatingUI() {
     const themeSwitchBtn = document.querySelector('#token_flow_theme_switcher .tf-theme-switch-btn');
     const themeMenu = document.getElementById('token_flow_theme_menu');
 
-    if (themeSwitchBtn) {
+    // v2.11.3：判空顺序反了 —— 旧版先判按钮、回调里直接用 themeMenu，
+    // 只要菜单节点缺失（改版/被别的扩展摘掉），点一下按钮就抛 TypeError。
+    if (themeSwitchBtn && themeMenu) {
         themeSwitchBtn.addEventListener('click', (e) => {
             e.stopPropagation();
             themeMenu.classList.toggle('open');
@@ -3400,20 +3443,32 @@ function ensureFloatingUI() {
     const autoBtn = document.getElementById('token_flow_auto_refresh');
     if (autoBtn) {
         let autoTimer = null;
+        let autoInterval = 0;   // 当前定时器用的间隔（秒）；设置里改了要重建
         const applyAutoState = () => {
             const s = getSettings();
             autoBtn.setAttribute('aria-pressed', String(!!s.autoRefresh));
-            if (s.autoRefresh) {
-                autoBtn.classList.add('active');
-                if (!autoTimer) autoTimer = setInterval(() => {
-                    // v2.11.1：重绘会把焦点踢回 body，键盘用户每 15s 丢一次位置 —— 标记来源
-                    tfAutoRefreshAt = Date.now();
-                    safeUpdateUI();
-                }, (s.autoRefreshInterval || 15) * 1000);
-            } else {
+            const want = s.autoRefresh ? Math.max(3, Number(s.autoRefreshInterval) || 15) : 0;
+            if (!want) {
                 autoBtn.classList.remove('active');
-                if (autoTimer) { clearInterval(autoTimer); autoTimer = null; }
+                if (autoTimer) { clearInterval(autoTimer); autoTimer = null; autoInterval = 0; }
+                return;
             }
+            autoBtn.classList.add('active');
+            // v2.11.3：间隔被改过就要重建定时器。旧版只在「关 → 开」时才重建，
+            // 于是把 15s 改成 60s 后仍然每 15s 重绘一次。
+            if (autoTimer && autoInterval === want) return;
+            if (autoTimer) clearInterval(autoTimer);
+            autoInterval = want;
+            autoTimer = setInterval(() => {
+                // v2.11.3：标签页在后台、或面板已经关掉时不重绘。
+                // 旧版不管这两件事，一直每 15 秒跑一次 safeUpdateUI —— 手机上是实打实的耗电。
+                try { if (document.hidden) return; } catch { /* ignore */ }
+                const p = document.getElementById('token_flow_panel');
+                if (p && p.style.display === 'none') return;
+                // v2.11.1：重绘会把焦点踢回 body，键盘用户每 15s 丢一次位置 —— 标记来源
+                tfAutoRefreshAt = Date.now();
+                safeUpdateUI();
+            }, want * 1000);
         };
         autoBtn.addEventListener('click', () => {
             const s = getSettings();
@@ -3455,14 +3510,15 @@ function ensureFloatingUI() {
             if (k === '0') { e.preventDefault(); tfSetZoom(TF_ZOOM_DEFAULT); return; }
         }
         // ===== v1.4.0：全局快捷键 Ctrl+Shift+T 开/关悬浮球面板 =====
+        // v2.11.3：必须复用 tfPanelOpen / tfPanelClose。旧版这里自己改 style.display，
+        // 绕过了那两个函数里的 document.body.inert 与焦点还原 —— 用悬浮球打开面板
+        // （背景被冻结）再按快捷键关掉，整页就再也点不动了，用户会以为酒馆卡死。
         if ((e.ctrlKey || e.metaKey) && e.shiftKey && !e.altKey && String(e.key).toLowerCase() === 't') {
             e.preventDefault();
             e.stopPropagation();
             const open = panel.style.display !== 'none';
-            panel.style.display = open ? 'none' : 'flex';
-            scrim.style.display = open ? 'none' : 'block';
-            orb.classList.toggle('is-open', !open);
-            if (!open) safeUpdateUI();
+            if (open) tfPanelClose();
+            else tfPanelOpen();
             globalThis.Toast?.system?.(open ? safeT('隐藏统计面板') : safeT('显示统计面板'));
         }
     });
@@ -4086,7 +4142,7 @@ function initialize() {
  *  所以日志直接渲染进统计面板，并提供「复制 / 复制诊断 / 清空」。
  * ============================================================ */
 
-const TF_VERSION = '2.11.2';
+const TF_VERSION = '2.11.3';
 const TF_LOG_LIMIT = 400;
 const TF_LOG_VIEW = 60;
 const TF_LOG_STRING_LIMIT = 200;
@@ -4163,6 +4219,7 @@ let tfCallLogTimer = null;
 let tfCallLogHydrated = false;
 let tfCallLogStoreOk = null;   // null=未知 true=可写 false=不可用
 let tfCallLogStoreWarned = false;
+let tfCallLogFlushFails = 0;   // 连续写入失败次数（v2.11.3：失败重试的预算）
 let tfCallLogSub = 'calls';    // 'calls' | 'runtime'
 let tfCallLogFilter = 'all';   // all | ok | error | estimated
 let tfCallLogPage = 1;
@@ -4261,7 +4318,13 @@ function tfPushCallRecord(rec) {
 }
 
 function tfScheduleCallLogFlush(delay = 1000) {
-    if (tfCallLogTimer) return;
+    // v2.11.3：旧版「已经有定时器就直接 return」，于是「攒够 20 条立刻写」永远不生效 ——
+    // 第一条排了 1 秒，后面再急也得等满。要求更早时重排一次。
+    if (tfCallLogTimer) {
+        if (delay > 0) return;
+        clearTimeout(tfCallLogTimer);
+        tfCallLogTimer = null;
+    }
     tfCallLogTimer = setTimeout(() => { tfCallLogTimer = null; tfFlushCallLog(); }, delay);
 }
 
@@ -4270,11 +4333,28 @@ function tfFlushCallLog() {
     if (!batch.length) return Promise.resolve();
     return tfCallLogAppend(batch).then((ok) => {
         tfCallLogStoreOk = !!ok;
-        if (!ok && !tfCallLogStoreWarned) {
+        if (ok) { tfCallLogFlushFails = 0; return; }
+        // v2.11.3：写失败要把这批放回队首、过几秒再试。
+        // 旧版直接丢掉 —— 数据库一时不可用（另一个标签页占着、页面被后台冻结）时，
+        // 这段记录就永久消失，而内存热区里还显示着，看起来像「写成功了」。
+        if (tfCallLogFlushFails < 3 && tfCallLogDirty.length < 5000) {
+            tfCallLogDirty.unshift(...batch);
+            tfCallLogFlushFails += 1;
+            tfScheduleCallLogFlush(4000);
+        }
+        if (!tfCallLogStoreWarned) {
             tfCallLogStoreWarned = true;
             tfLog('warn', 'calllog.write', '调用日志写不进本机数据库，本次只保留在内存里');
         }
-    }).catch(() => { tfCallLogStoreOk = false; });
+    }).catch(() => {
+        tfCallLogStoreOk = false;
+        // 抛错也走同一条重试路径，别让异常分支把数据吞掉
+        if (tfCallLogFlushFails < 3 && tfCallLogDirty.length < 5000) {
+            tfCallLogDirty.unshift(...batch);
+            tfCallLogFlushFails += 1;
+            tfScheduleCallLogFlush(4000);
+        }
+    });
 }
 
 /** 启动时把历史日志读回热区（异步，不阻塞初始化） */
@@ -4917,10 +4997,22 @@ function tfFillModelList(list, s, draft) {
             inp.value = typeof m[f] === 'number' ? m[f] : (f === 'multiplier' ? 1 : 0);
             inp.addEventListener('input', () => {
                 const v = parseFloat(inp.value);
-                m[f] = Number.isFinite(v) ? v : (f === 'multiplier' ? 1 : 0);
+                let next = Number.isFinite(v) ? v : (f === 'multiplier' ? 1 : 0);
+                // v2.11.3：负数单价、0 或负的倍率以前会被原样存进价表 ——
+                // 倍率 0 等于这个模型永远算 0 元，比报错更糟，所以这里夹一下。
+                if (f === 'multiplier') { if (!(next > 0)) next = 1; }
+                else if (!(next >= 0)) next = 0;
+                m[f] = next;
                 m.userEdited = true;
+                // 输入框里是负号这类「半截输入」不马上改写，标红提示，失焦时再归位
+                inp.classList.toggle('tf-bad', Number.isFinite(v) && v !== next);
                 const note = list.closest('.tf-manage').querySelector('.tf-dirty-hint');
                 if (note) note.classList.add('dirty');
+            });
+            inp.addEventListener('change', () => {
+                if (!inp.classList.contains('tf-bad')) return;
+                inp.value = String(m[f]);
+                inp.classList.remove('tf-bad');
             });
             cell.appendChild(inp);
             grid.appendChild(cell);
@@ -5103,7 +5195,17 @@ function renderChannelsSub(container, s) {
             const sources = cur.map((x) => String(x).trim()).filter(Boolean);
             if (!sources.length) { tfNotify(safeT('至少配一个口径')); return; }
             if (tfNewChannelOpen.mode === 'edit') {
-                s.channels[tfNewChannelOpen.idx] = { name, sources };
+                const idx = tfNewChannelOpen.idx;
+                // v2.11.3：改名撞车以前只在「新建」时挡，编辑时随你改重，
+                // 结果两个同名渠道，按名字归组会合并、删一个另一个跟着变。
+                if (s.channels.some((c, k) => k !== idx && c && c.name === name)) {
+                    tfNotify(safeT('已有同名渠道'));
+                    return;
+                }
+                // v2.11.3：编辑以前整条重建成 { name, sources }，把 builtin 标记丢了 ——
+                // 官方预填渠道改一次口径就变成「自建」，下次升级也不会再被认作系统预填。
+                const old = s.channels[idx] || {};
+                s.channels[idx] = Object.assign({}, old.builtin === true ? { builtin: true } : {}, { name, sources });
             } else {
                 if (s.channels.some((c) => c.name === name)) { tfNotify(safeT('已有同名渠道')); return; }
                 s.channels.push({ name, sources });
@@ -5144,8 +5246,32 @@ let tfCatalogImportPrices = false;     // 导入时是否同时覆盖价表里�
 /** 当前生效的目录对象（自定义优先，结构不对就回内置） */
 function tfCatalogData(s) {
     const c = s && s.catalog;
-    if (c && typeof c === 'object' && Array.isArray(c.vendors)) return c;
+    if (c && typeof c === 'object' && Array.isArray(c.vendors)) return tfCatalogSanitize(c);
     return TF_BUILTIN_CATALOG;
+}
+
+/**
+ * v2.11.3：目录是「用户手动导入的 JSON」，不能假设 vendors[].models 一定存在。
+ * 旧版下游直接 v.models.some / v.models.map，一条 {id:'x'} 就能把整个目录页炸掉
+ * （而且报错发生在渲染里，用户只看到白屏）。统一在入口修形，下游不用各自判空。
+ * 用一个副本返回：调用方偶尔会 push（收录未知模型），不能让它改到 s.catalog 本体。
+ */
+const tfCatalogSanitizeCache = new WeakMap();
+
+function tfCatalogSanitize(data) {
+    const cached = tfCatalogSanitizeCache.get(data);
+    if (cached) return cached;
+    const vendors = (Array.isArray(data.vendors) ? data.vendors : [])
+        .filter((v) => v && typeof v === 'object' && typeof v.id === 'string' && v.id)
+        .map((v) => Object.assign({}, v, {
+            models: (Array.isArray(v.models) ? v.models : [])
+                .filter((m) => m && typeof m === 'object' && typeof m.id === 'string' && m.id),
+        }))
+        .filter((v) => v.models.length);
+    if (!vendors.length) return TF_BUILTIN_CATALOG;
+    const out = Object.assign({}, data, { vendors });
+    tfCatalogSanitizeCache.set(data, out);
+    return out;
 }
 
 function tfCatalogIsBuiltin(s) {
@@ -6636,7 +6762,18 @@ function tfAggregateRange(s, range) {
         }
         for (const rec of dayMap.values()) {
             const models = rec && rec.models && Object.keys(rec.models).length ? rec.models : null;
-            if (models) for (const [name, entry] of Object.entries(models)) accChannels(name, entry, rec.date);
+            if (models) {
+                for (const [name, entry] of Object.entries(models)) accChannels(name, entry, rec.date);
+            } else {
+                // v2.11.3：「全部」以前只从 s.stats.models 累加，只有日总额的老记录
+                // （没有 models 桶）一分钱都进不了合计 —— 于是「全部」比「近 30 天」还小，
+                // 用户会以为历史被清掉了。这里把它们的标量补齐，和区间分支同一个口径。
+                summary.legacyDays += 1;
+                summary.legacyCost += tfNum(rec.cost);
+                summary.legacyTokens += tfNum(rec.tokens);
+                summary.cost += tfNum(rec.cost);
+                summary.req += tfNum(rec.req);
+            }
         }
     } else {
         const inRange = (date) => date >= fromKey && date <= toKey;
@@ -7012,6 +7149,9 @@ function tfRenderChart(container, s, stats) {
 }
 
 let tfPatchDraftOpen = false;
+// v2.11.3：表单输入暂存在这里。旧版把值只放在 DOM 上，任何一次 safeUpdateUI
+// （自动刷新、别处点了按钮）都会重建表单、把用户正在打的字清空。
+let tfPatchDraft = null;
 let tfPatchListOpen = false;   // v2.9.8：渠道子页补丁清单默认收起
 
 /** 汇总四层记账里见过的所有口径（key → 请求次数/token），供「口径速配」展示 */function tfCollectSeenSourceKeys(s) {
@@ -7224,11 +7364,23 @@ function renderDayPatchBar(box, s, date) {
     }
     bar.appendChild(tfButton(safeT('归入渠道'), () => {
         tfPatchDraftOpen = !tfPatchDraftOpen;
+        tfPatchDraft = null;   // 每次打开都按当天重新起步
         safeUpdateUI();
     }, 'tf-diag-btn'));
     box.appendChild(bar);
 
     if (tfPatchDraftOpen) {
+        const dateKey = String(date);
+        if (!tfPatchDraft || tfPatchDraft.date !== dateKey) {
+            tfPatchDraft = {
+                date: dateKey,
+                channel: list.length ? (list[0].channel || '') : '',
+                pattern: list.length ? (list[0].pattern || '') : '',
+                range: false,
+                to: '',
+            };
+        }
+        const draft = tfPatchDraft;
         const form = document.createElement('div');
         form.className = 'tf-day-patch-form';
         const names = (s.channels || []).map((c) => c.name).filter(Boolean);
@@ -7246,7 +7398,8 @@ function renderDayPatchBar(box, s, date) {
             o.textContent = n;
             sel.appendChild(o);
         }
-        if (list.length) sel.value = list[0].channel;
+        if (draft.channel) sel.value = draft.channel;
+        sel.addEventListener('change', () => { draft.channel = sel.value; });
         // v2.9.4：注意新语义 —— 这天的「哪条渠道」只是表单默认值；
         // 保存的是一条新补丁（同天同前缀 = 覆盖那一条，其它条保留），
         // 多条前缀可以共存（gemini→甲、doubao→乙、无前缀=剩余归丙）。
@@ -7255,7 +7408,8 @@ function renderDayPatchBar(box, s, date) {
         const patInp = document.createElement('input');
         patInp.className = 'text_pole tf-origin-inp';
         patInp.placeholder = safeT('可选：只归指定开头的模型（按归一化匹配，假流式- 这类装饰不影响），如 gemini');
-        patInp.value = list.length ? (list[0].pattern || '') : '';
+        patInp.value = draft.pattern;
+        patInp.addEventListener('input', () => { draft.pattern = patInp.value; });
         form.appendChild(patInp);
 
         // v2.9.5 区间：勾上后填结束日（留空 = 从当天起一直往后），免得一天一天打补丁
@@ -7263,8 +7417,11 @@ function renderDayPatchBar(box, s, date) {
         rangeLine.className = 'tf-check';
         const rangeCb = document.createElement('input');
         rangeCb.type = 'checkbox';
-        rangeCb.checked = false;
-        rangeCb.addEventListener('change', () => { endInp.style.display = rangeCb.checked ? '' : 'none'; });
+        rangeCb.checked = !!draft.range;
+        rangeCb.addEventListener('change', () => {
+            draft.range = rangeCb.checked;
+            endInp.style.display = rangeCb.checked ? '' : 'none';
+        });
         rangeLine.appendChild(rangeCb);
         rangeLine.appendChild(document.createTextNode(' ' + safeT('做成区间（覆盖一段日子）')));
         form.appendChild(rangeLine);
@@ -7273,7 +7430,9 @@ function renderDayPatchBar(box, s, date) {
         endInp.type = 'date';
         endInp.className = 'text_pole tf-origin-inp';
         endInp.placeholder = safeT('结束日（留空 = 从这天起一直往后）');
-        endInp.style.display = 'none';
+        endInp.style.display = draft.range ? '' : 'none';
+        endInp.value = draft.to;
+        endInp.addEventListener('input', () => { draft.to = endInp.value; });
         form.appendChild(endInp);
 
         const note = document.createElement('div');
@@ -7284,12 +7443,13 @@ function renderDayPatchBar(box, s, date) {
         const row = document.createElement('div');
         row.className = 'tf-btn-row';
         row.appendChild(tfButton(safeT('保存归组'), () => {
-            const channel = sel.value;
+            // v2.11.3：读 draft 而不是读 DOM —— 重绘过一次的输入框已经不是用户那只了
+            const channel = draft.channel;
             if (!channel) { tfNotify(safeT('还没有可用渠道')); return; }
-            const pattern = String(patInp.value || '').trim().toLowerCase();
-            if (rangeCb.checked) {
+            const pattern = String(draft.pattern || '').trim().toLowerCase();
+            if (draft.range) {
                 const from = date;
-                const to = String(endInp.value || '').trim();
+                const to = String(draft.to || '').trim();
                 // 同区间 + 同前缀 = 覆盖更新
                 const idx = s.dayPatches.findIndex((p) => p && !p.date && String(p.from || '') === from
                     && String(p.to || '') === to && (p.pattern || '') === pattern);
@@ -7302,10 +7462,15 @@ function renderDayPatchBar(box, s, date) {
                 else s.dayPatches.push({ date, pattern, channel });
             }
             tfPatchDraftOpen = false;
+            tfPatchDraft = null;
             saveSettingsDebounced();
             safeUpdateUI();
         }));
-        row.appendChild(tfButton(safeT('取消'), () => { tfPatchDraftOpen = false; safeUpdateUI(); }, 'tf-diag-btn'));
+        row.appendChild(tfButton(safeT('取消'), () => {
+            tfPatchDraftOpen = false;
+            tfPatchDraft = null;
+            safeUpdateUI();
+        }, 'tf-diag-btn'));
         form.appendChild(row);
         box.appendChild(form);
     }

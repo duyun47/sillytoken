@@ -133,6 +133,13 @@ export function tfCallLogBuildNdjson(records) {
 
 let tfIdbState = 'unknown';     // 'unknown' | 'ok' | 'off'
 let tfIdbPromise = null;
+let tfIdbConn = null;           // 当前活着的连接（超时后晚到的连接也记在这里）
+let tfIdbSoftFailAt = 0;        // 上次「软失败」（超时 / 被别的标签页挡住）的时刻
+let tfIdbRetries = 0;           // 一次会话里软失败后重试了几次
+
+const TF_IDB_TIMEOUT_MS = 3000;
+const TF_IDB_RETRY_MS = 30000;  // 软失败后隔这么久才允许再试
+const TF_IDB_MAX_RETRIES = 3;   // 总次数上限：真坏了就别一直敲
 
 function tfIdbUnavailableReason() {
     try {
@@ -141,47 +148,108 @@ function tfIdbUnavailableReason() {
     return '';
 }
 
-/** 打开/复用连接；不可用时返回 null（调用方退回内存，不抛错） */
+/**
+ * 打开/复用连接；不可用时返回 null（调用方退回内存，不抛错）。
+ *
+ * v2.11.3 修的三件事：
+ *  1. 超时后必须同时清掉 tfIdbPromise —— 旧版只把状态设成 'off'，那个已经
+ *     resolve(null) 的承诺却被永久缓存，之后每次打开都立刻拿到 null，本次会话
+ *     再也写不进库；而晚到的 onsuccess 又把状态改回 'ok'，诊断显示「可用」。
+ *  2. 晚到的连接要收下：超时不等于坏掉，慢设备上 3 秒后 DB 照样能开，
+ *     收下之后后面的写入就能落盘。
+ *  3. 软失败可重试（超时 / blocked）：「被别的标签页挡住」在双开酒馆时很常见，
+ *     对方关掉后本来就好了，旧版却把这个状态锁死到重启。
+ */
 export function tfCallLogOpenDb() {
-    if (tfIdbState === 'off') return Promise.resolve(null);
+    if (tfIdbConn) return Promise.resolve(tfIdbConn);
     if (tfIdbPromise) return tfIdbPromise;
+
+    if (tfIdbState === 'off') {
+        const canRetry = tfIdbSoftFailAt
+            && tfIdbRetries < TF_IDB_MAX_RETRIES
+            && (Date.now() - tfIdbSoftFailAt) >= TF_IDB_RETRY_MS;
+        if (!canRetry) return Promise.resolve(null);
+        tfIdbRetries += 1;
+        tfIdbSoftFailAt = 0;
+        tfIdbState = 'unknown';
+    }
+
     const reason = tfIdbUnavailableReason();
     if (reason) {
         tfIdbState = 'off';
         return Promise.resolve(null);
     }
-    tfIdbPromise = new Promise((resolve) => {
-        let req = null;
+
+    let settle = () => { /* 下面立刻替换 */ };
+    const promise = new Promise((resolve) => { settle = resolve; });
+    let settled = false;
+    let timer = null;
+    const finish = (db) => {
+        if (settled) return;
+        settled = true;
+        if (timer) { clearTimeout(timer); timer = null; }
+        settle(db);
+    };
+    // 硬失败：没有 indexedDB、open 抛错。不安排重试。
+    const failHard = () => {
+        tfIdbState = 'off';
+        tfIdbSoftFailAt = 0;
+        if (tfIdbPromise === promise) tfIdbPromise = null;
+        finish(null);
+    };
+    // 软失败：超时 / blocked。允许过一会儿再试。
+    const failSoft = () => {
+        tfIdbState = 'off';
+        tfIdbSoftFailAt = Date.now();
+        if (tfIdbPromise === promise) tfIdbPromise = null;
+        finish(null);
+    };
+
+    tfIdbPromise = promise;
+
+    let req = null;
+    try {
+        req = indexedDB.open(TF_CALL_LOG_DB, TF_CALL_LOG_DB_VERSION);
+    } catch {
+        failHard();
+        return promise;
+    }
+
+    req.onupgradeneeded = () => {
         try {
-            req = indexedDB.open(TF_CALL_LOG_DB, TF_CALL_LOG_DB_VERSION);
-        } catch {
-            tfIdbState = 'off';
-            resolve(null);
-            return;
-        }
-        req.onupgradeneeded = () => {
-            try {
-                const db = req.result;
-                if (!db.objectStoreNames.contains(TF_CALL_LOG_STORE)) {
-                    const store = db.createObjectStore(TF_CALL_LOG_STORE, { keyPath: 'id' });
-                    store.createIndex('startedAt', 'startedAt', { unique: false });
-                }
-            } catch { /* 建表失败由下面的 onerror 兜 */ }
-        };
-        req.onsuccess = () => {
             const db = req.result;
-            tfIdbState = 'ok';
-            // 别的标签页要升级 schema 时不能挡着
-            try { db.onversionchange = () => { try { db.close(); } catch { /* ignore */ } tfIdbPromise = null; tfIdbState = 'unknown'; }; } catch { /* ignore */ }
-            resolve(db);
-        };
-        req.onerror = () => { tfIdbState = 'off'; resolve(null); };
-        req.onblocked = () => { tfIdbState = 'off'; resolve(null); };
-        req.onabort = () => { tfIdbState = 'off'; resolve(null); };
-        // 某些 WebView 既不 success 也不 error：超时后按不可用处理
-        setTimeout(() => { if (tfIdbState === 'unknown') { tfIdbState = 'off'; resolve(null); } }, 3000);
-    });
-    return tfIdbPromise;
+            if (!db.objectStoreNames.contains(TF_CALL_LOG_STORE)) {
+                const store = db.createObjectStore(TF_CALL_LOG_STORE, { keyPath: 'id' });
+                store.createIndex('startedAt', 'startedAt', { unique: false });
+            }
+        } catch { /* 建表失败由下面的 onerror 兜 */ }
+    };
+    req.onsuccess = () => {
+        const db = req.result;
+        tfIdbConn = db;
+        tfIdbState = 'ok';
+        tfIdbSoftFailAt = 0;
+        tfIdbRetries = 0;
+        // 别的标签页要升级 schema 时不能挡着
+        try {
+            db.onversionchange = () => {
+                tfIdbConn = null;
+                tfIdbPromise = null;
+                tfIdbState = 'unknown';
+                try { db.close(); } catch { /* ignore */ }
+            };
+        } catch { /* ignore */ }
+        tfIdbPromise = Promise.resolve(db);
+        finish(db);
+    };
+    req.onerror = () => { failSoft(); };
+    req.onabort = () => { failSoft(); };
+    // blocked = 另一个标签页还开着旧版本连接。等它关掉就能开，所以按软失败处理
+    req.onblocked = () => { failSoft(); };
+    // 某些 WebView 既不 success 也不 error
+    timer = setTimeout(() => { timer = null; failSoft(); }, TF_IDB_TIMEOUT_MS);
+
+    return promise;
 }
 
 function tfIdbTx(mode, fn) {
@@ -258,22 +326,11 @@ export function tfCallLogPrune(retentionDays, maxEntries, nowMs = Date.now()) {
         tx.onabort = finish;
         try {
             const store = tx.objectStore(TF_CALL_LOG_STORE);
-            if (cutoff != null) {
-                const idx = store.indexNames && store.indexNames.contains('startedAt')
-                    ? store.index('startedAt') : null;
-                if (idx) {
-                    const range = IDBKeyRange.upperBound(cutoff, true);
-                    const req = idx.openCursor(range);
-                    req.onsuccess = () => {
-                        const cur = req.result;
-                        if (!cur) return;
-                        cur.delete();
-                        removed += 1;
-                        cur.continue();
-                    };
-                }
-            }
-            if (Number.isFinite(cap) && cap > 0) {
+            // v2.11.3：两段必须串行 —— 先按保留期删，再按条数裁。
+            // 旧版同时发出，store.count() 会把「保留期里马上要删的行」也算进来，
+            // over 因此偏大，于是又从最旧那里多删掉一批本该留下的记录。
+            const trimToCap = () => {
+                if (!(Number.isFinite(cap) && cap > 0)) return;
                 // 超上限：从最旧删到剩 cap 条（只在条数确实超了才扫）
                 const countReq = store.count();
                 countReq.onsuccess = () => {
@@ -289,7 +346,25 @@ export function tfCallLogPrune(retentionDays, maxEntries, nowMs = Date.now()) {
                         cur.continue();
                     };
                 };
+            };
+            let waitingRetention = false;
+            if (cutoff != null) {
+                const idx = store.indexNames && store.indexNames.contains('startedAt')
+                    ? store.index('startedAt') : null;
+                if (idx) {
+                    const range = IDBKeyRange.upperBound(cutoff, true);
+                    const req = idx.openCursor(range);
+                    waitingRetention = true;
+                    req.onsuccess = () => {
+                        const cur = req.result;
+                        if (!cur) { waitingRetention = false; trimToCap(); return; }
+                        cur.delete();
+                        removed += 1;
+                        cur.continue();
+                    };
+                }
             }
+            if (!waitingRetention) trimToCap();
         } catch { finish(); }
         setTimeout(finish, 5000);
     })).catch(() => 0);
