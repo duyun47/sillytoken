@@ -4010,6 +4010,10 @@ function addExtensionSettingsInto(content) {
                             safeIncoming[key] = incoming[key];
                         }
                         Object.assign(extension_settings[MODULE], safeIncoming);
+                        // v2.11.3：备份里的时间范围要跟着换过来。renderStatsPanel 只在
+                        // 第一次渲染时读一次 statsRange（tfRangeLoaded），不重置的话
+                        // 导入完面板还停在旧范围上，看起来像「导入没生效」。
+                        tfRangeLoaded = false;
                         // v2.9.9：老备份里没有 removedPresets 时清掉本会话的黑名单 ——
                         // 否则「整块覆盖」之后，之前删过的预设仍不会被补旗舰补回
                         if (!Object.prototype.hasOwnProperty.call(safeIncoming, 'removedPresets')) {
